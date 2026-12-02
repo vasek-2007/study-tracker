@@ -1,0 +1,28 @@
+name: telegram-notify
+
+# Когда в outbox.md появляется новый текст (его раз в день пишет учебный агент),
+# присылает его в Telegram. Токен и id чата - те же секреты, что и у telegram-inbox.
+on:
+  push:
+    branches: [main]
+    paths: ['outbox.md']
+  workflow_dispatch:
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Send outbox.md to Telegram
+        env:
+          TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          set -euo pipefail
+          # Лимит Telegram - 4096 символов; берём с запасом.
+          python3 -c "import sys; t=open('outbox.md',encoding='utf-8').read().strip(); open('msg.txt','w',encoding='utf-8').write(t[:3800])"
+          test -s msg.txt
+          RES=$(curl -s "https://api.telegram.org/bot${TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${CHAT}" \
+            --data-urlencode "text@msg.txt")
+          echo "$RES" | jq -e '.ok' >/dev/null || { echo "$RES" | jq -r '.description'; exit 1; }
